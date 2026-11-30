@@ -11,6 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500&family=Mrs+Saint+Delafield&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 
   <script src="https://cdn.jsdelivr.net/npm/p5@2.3.3/lib/p5.min.js"></script>
@@ -28,10 +29,21 @@
         <p>Una galería de corazones rotos</p>
       </div>
 
-      <nav id="gallery-links" class="gallery-links" aria-label="Escenas de la galería"></nav>
+      <nav id="gallery-links" inert class="gallery-links" aria-label="Escenas de la galería"></nav>
 
       <div class="gallery-bottom">
-        SEIS ESCENAS · UN RECORRIDO LIBRE
+        <button type="button" id="btn-welcome">Leer bienvenida</button>
+      </div>
+      <div id="welcome" class="welcome-overlay">
+        <article class="paper" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+          <h2 id="welcome-title">Bienvenido al universo de IXA</h2>
+          <p>Soy Isabela. En la música he encontrado una manera de expresar lo que siento, de acercarme a mis recuerdos y de darle voz a lo que a veces no sé decir. IXA es el nombre con el que comparto ese universo.</p>
+          <p>Esta galería reúne seis capítulos que conectan mis raíces, las palabras que guardé, el deseo, las ausencias y los sueños con mi identidad como artista. Cada collage contiene una parte de ese recorrido.</p>
+          <p>Te invito a descubrirlo a tu ritmo: mueve, toca, escucha y deja que cada escena te muestre algo distinto. Encontrarás canciones que han acompañado mi camino y, al final, mi propia música.</p>
+          <p>Gracias por entrar. Ahora también haces parte de esta experiencia.</p>
+          <p class="paper-signature">IXA</p>
+          <button type="button" id="btn-enter">Entrar a la galería</button>
+        </article>
       </div>
     </section>
 
@@ -47,17 +59,32 @@
       <div id="letters-layer" class="letters-layer" aria-live="polite"></div>
 
       <div id="scene-controls" class="scene-controls">
-        <button type="button" id="btn-gallery">← Galería</button>
+        <button type="button" id="btn-gallery">Volver a la galería</button>
         <button type="button" id="btn-play">▶ Música</button>
         <button type="button" id="btn-mute">♫ Sonido</button>
         <button type="button" id="btn-restart">↺ Reiniciar</button>
         <button type="button" id="btn-action" class="action-button"></button>
       </div>
 
+      <div id="thanks" class="thanks-overlay" hidden>
+        <article class="paper" role="region" aria-labelledby="thanks-title">
+          <h2 id="thanks-title" tabindex="-1">Gracias por llegar hasta aquí</h2>
+          <p>Recorriste mis raíces, mis silencios, mis deseos y mis sueños. Cada fragmento que descubriste forma parte del universo que comparto a través de mi música.</p>
+          <p>Gracias por escuchar, por detenerte y por darle un lugar a mi voz. Espero que entre estas piezas también hayas encontrado algo de ti.</p>
+          <p class="paper-signature">Con amor, IXA.</p>
+          <p>Love is the highest frequency.</p>
+          <div class="paper-actions">
+            <button type="button" id="btn-listen">Seguir escuchando</button>
+            <button type="button" id="btn-thanks-gallery">Volver a la galería</button>
+          </div>
+        </article>
+      </div>
+
       <div id="scene-status" class="scene-status" role="status"></div>
     </section>
   </main>
 
+  <script src="reactivo.js"></script>
   <script src="sketch.js"></script>
 </body>
 </html>

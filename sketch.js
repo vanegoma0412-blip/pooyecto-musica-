@@ -5,8 +5,8 @@
     { nombre: "Lo que no he dicho", subtitulo: "palabras que vuelan", tipo: "buzon", imagen: "assets/imagenes/lo_que_no_he_dicho.jpg", audio: "assets/audio/lo_que_no_he_dicho_audio.mp3", fondo: "#4b252d" },
     { nombre: "El jardín del deseo", subtitulo: "lo que nos acerca", tipo: "jardin", imagen: "assets/imagenes/el_jardin_del_deseo.jpg", audio: "assets/audio/el_jardin_del_deseo_fever.mp3", fondo: "#571b24" },
     { nombre: "Después de ti", subtitulo: "lo que aprendí a soltar", tipo: "hilos", imagen: "assets/imagenes/despues_de_ti_collage.jpg", audio: "assets/audio/despues_de_ti_amor_amor.mp3", fondo: "#332b2a" },
-    { nombre: "Entre sueños", subtitulo: "lo que imagino", tipo: "suenos", imagen: "assets/imagenes/entre_suenos_collage.jpg", audio: "", fondo: "#1a1518" },
-    { nombre: "La frecuencia", subtitulo: "todas las piezas de mí", tipo: "frecuencia", imagen: "assets/imagenes/la_frecuencia_completa.png", audio: "", fondo: "#1c1411" }
+    { nombre: "Entre sueños", subtitulo: "lo que imagino", tipo: "suenos", imagen: "assets/imagenes/entre_suenos_collage.jpg", audio: "assets/audio/ixa_audio_mitad_1.mp3", fondo: "#1a1518" },
+    { nombre: "La frecuencia", subtitulo: "todas las piezas de mí", tipo: "frecuencia", imagen: "assets/imagenes/la_frecuencia_completa.png", audio: "assets/audio/ixa_audio_mitad_2.mp3", fondo: "#1c1411" }
   ];
 
   const IMG6 = [
@@ -31,6 +31,11 @@
     mano: { x: .30, y: .70, rx: .12, ry: .19, frase: "Lo que todavía no digo empieza a encontrar su forma." }
   };
 
+  const BUZON = { x: .34, y: .32, w: .25, h: .58 };
+  const VIDRIO = [{ x: .67, y: 0, w: .33, h: .53 }, { x: .90, y: .45, w: .10, h: .55 }];
+  const tactil = matchMedia("(pointer: coarse)").matches;
+  const pulsa = tactil ? "Toca" : "Haz clic";
+  const pistaFrecuencia = pulsa + " seis veces para reunir el collage.";
   const $ = id => document.getElementById(id);
   const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -38,7 +43,7 @@
   const reducido = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   let canvas, ctx, ancho = 0, alto = 0, escena = -1, img = {}, fallidas = new Set();
-  let musica = null, silencio = false, pausaManual = false, fadeAudio = null, anteriorAudio = null, audioContext = null, audioFiltro = null;
+  let musica = null, silencio = false, pausaManual = false, fadeAudio = null, salidaHasta = 0, audioContext = null, audioFiltro = null, ganancia = null;
   let audioIniciado = false, estado = {}, arrastre = null, cursor = { x: -200, y: -200, tipo: "mouse" };
   let capaSuenos = null;
   let audioHilos = null;
@@ -115,13 +120,58 @@
       const sub = document.createElement("span");
       sub.className = "link-sub";
       sub.textContent = item.subtitulo;
-      boton.append(numero, titulo, sub);
+      const acceso = document.createElement("span");
+      acceso.className = "link-action";
+      acceso.textContent = "Entrar a la escena";
+      boton.append(numero, titulo, sub, acceso);
       boton.addEventListener("click", () => entrar(i));
       nav.append(boton);
     });
   }
 
+  function abrirBienvenida() {
+    $("gallery-links").inert = true;
+    $("btn-welcome").inert = true;
+    canvas.inert = true;
+    $("welcome").hidden = false;
+    $("welcome").scrollTop = 0;
+    $("btn-enter").focus({ preventScroll: true });
+  }
+
+  function revelarAccesos() {
+    const carta = $("welcome");
+    carta.hidden = true;
+    carta.classList.remove("is-closing");
+    carta.dataset.abierta = "true";
+    $("gallery-links").inert = false;
+    $("btn-welcome").inert = false;
+    canvas.inert = false;
+  }
+
+  function cerrarBienvenida() {
+    const carta = $("welcome");
+    if (carta.classList.contains("is-closing")) return;
+    const destino = carta.dataset.abierta ? $("btn-welcome") : $("gallery-links").firstElementChild;
+    carta.classList.add("is-closing");
+    setTimeout(() => {
+      revelarAccesos();
+      try {
+        sessionStorage.setItem("ixa-bienvenida-leida", "true");
+      } catch {}
+      destino.focus({ preventScroll: true });
+    }, reducido ? 0 : 320);
+  }
+
+  function cerrarGracias() {
+    $("thanks").hidden = true;
+    canvas.focus({ preventScroll: true });
+  }
+
   function conectar() {
+    $("btn-enter").addEventListener("click", cerrarBienvenida);
+    $("btn-welcome").addEventListener("click", abrirBienvenida);
+    $("btn-listen").addEventListener("click", cerrarGracias);
+    $("btn-thanks-gallery").addEventListener("click", galeria);
     $("btn-gallery").addEventListener("click", galeria);
     $("btn-restart").addEventListener("click", reiniciar);
     $("btn-action").addEventListener("click", accion);
@@ -129,6 +179,8 @@
     $("btn-mute").addEventListener("click", () => {
       silencio = !silencio;
       if (musica) musica.muted = silencio;
+      if (silencio) ReactivoIXA.limpiar();
+      actualizarAudio();
       botones();
     });
     canvas.addEventListener("pointerdown", bajar, { passive: false });
@@ -141,6 +193,7 @@
   }
 
   function limpiar() {
+    $("thanks").hidden = true;
     $("letters-layer").replaceChildren();
     $("scene-progress").textContent = "";
     $("scene-hint").textContent = "";
@@ -153,6 +206,7 @@
   }
 
   function galeria() {
+    const anterior = escena;
     pararAudio();
     subir();
     escena = -1;
@@ -163,6 +217,7 @@
     limpiar();
     canvas.style.cursor = "default";
     botones();
+    if (anterior >= 0) $("gallery-links").children[anterior].focus();
   }
 
   function entrar(i) {
@@ -176,7 +231,7 @@
     document.body.className = "scene-" + E[i].tipo;
     $("gallery").classList.add("is-hidden");
     $("scene-ui").classList.remove("is-hidden");
-    $("scene-title").textContent = E[i].nombre;
+    $("scene-title").textContent = "0" + (i + 1) + " · " + E[i].nombre;
     canvas.setAttribute("aria-label", i === 3 ? "Extremo rojo: Enter para sujetar o soltar y flechas para moverlo" : "Lienzo interactivo de la galería de IXA");
     iniciarEstado();
     botones();
@@ -199,22 +254,24 @@
       const g = c.getContext("2d");
       g.drawImage(img.tierra, 0, 0, c.width, c.height);
       estado = { capa: c, g, revelado: null, celdas: new Set(), progreso: 0 };
-      $("scene-hint").textContent = "Mantén presionado y arrastra para retirar la tierra.";
+      $("scene-hint").textContent = "Mantén presionado y arrastra para descubrir lo que hay debajo";
+      $("scene-progress").textContent = "Collage por descubrir";
       $("btn-action").textContent = "Descubrir collage";
     } else if (tipo === "buzon") {
       estado = { cantidad: 0, vuelo: null };
-      $("scene-hint").textContent = "Toca el buzón y deja salir lo que guardaste.";
-      $("scene-progress").textContent = "Cartas liberadas: 0 de 4";
+      const abrirBuzon = tactil ? "Toca el buzón" : "Haz clic en el buzón";
+      $("scene-hint").textContent = abrirBuzon + ". Repite para descubrir otra frase.";
+      $("scene-progress").textContent = `0 de ${CARTAS.length} cartas descubiertas`;
       $("btn-action").textContent = "Liberar carta";
     } else if (tipo === "jardin") {
       estado = { besos: [], gloss: null };
-      $("scene-hint").textContent = "Toca el vidrio tres veces. Cada beso te acerca.";
+      $("scene-hint").textContent = pulsa + " tres veces sobre el vidrio señalado.";
       $("scene-progress").textContent = "0 de 3";
       $("btn-action").textContent = "Dejar un beso";
     } else if (tipo === "hilos") {
       estado = { hilos: crearEstadoHilos() };
-      $("scene-hint").textContent = "No todas las historias están destinadas a perdurar.";
-      $("scene-progress").textContent = "Mantén presionado el extremo del hilo rojo y arrástralo hacia el plateado. Suelta para dejar ir.";
+      $("scene-hint").textContent = "Sujeta el extremo del hilo rojo, arrástralo hacia el plateado y suelta para dejar ir.";
+      $("scene-progress").textContent = "Extremo rojo señalado";
       $("btn-action").hidden = true;
       const cierre = $("scene-closure");
       cierre.style.whiteSpace = "pre-line";
@@ -227,12 +284,12 @@
         return;
       }
       estado = { encontrados: { luna: false, flor: false, mano: false }, luz: false, x: 0, y: 0, intensidad: 0, objetivo: "", desde: 0, frase: null, final: null, opciones: false };
-      $("scene-hint").textContent = "Mantén presionado y mueve la luz. Encuentra la luna, la flor y la mano.";
+      $("scene-hint").textContent = "Mantén presionado, mueve la luz y detente un segundo sobre la luna, la flor y la mano.";
       $("scene-progress").textContent = "0 de 3 destellos";
       $("btn-action").textContent = "Revelar collage";
     } else if (tipo === "frecuencia") {
       estado = { visibles: 0, animacion: null, final: null, opciones: false };
-      $("scene-hint").textContent = "Cada fragmento tiene algo de mí. Toca seis veces para reunirlos.";
+      $("scene-hint").textContent = pistaFrecuencia;
       $("scene-progress").textContent = "0 de 6 fragmentos";
       $("btn-action").textContent = "Añadir fragmento";
       actualizarEstadoCarga6();
@@ -246,7 +303,7 @@
       $("scene-hint").textContent = "Cargando los fragmentos de La frecuencia...";
       $("btn-action").disabled = true;
     } else if (estado.visibles === 0 && !estado.animacion) {
-      $("scene-hint").textContent = "Cada fragmento tiene algo de mí. Toca seis veces para reunirlos.";
+      $("scene-hint").textContent = pistaFrecuencia;
       $("btn-action").disabled = false;
     }
   }
@@ -254,12 +311,7 @@
   function reiniciar() {
     if (escena < 0) return;
     if (escena === 5) {
-      estado = { visibles: 0, animacion: null, final: null, opciones: false };
-      limpiar();
-      $("scene-hint").textContent = "Cada fragmento tiene algo de mí. Toca seis veces para reunirlos.";
-      $("scene-progress").textContent = "0 de 6 fragmentos";
-      $("btn-action").textContent = "Añadir fragmento";
-      actualizarEstadoCarga6();
+      iniciarEstado();
       botones();
       return;
     }
@@ -280,6 +332,9 @@
     const w = im.width * s, h = im.height * s;
     let x = (ancho - w) / 2;
     if (escena === 2 && ancho <= 700 && modo === "cover") x = ancho - w;
+    if (escena === 2 && modo === "cover") {
+      return { x, y: Math.max(110 - h * .47, (alto - h) / 2), w, h, s };
+    }
     return { x, y: (alto - h) / 2, w, h, s };
   }
 
@@ -441,6 +496,7 @@
       h.ultimoContacto = ahora;
       h.choque = ahora;
       h.separacionLista = false;
+      $("scene-progress").textContent = "Los hilos se encontraron";
       modificarAudioHilos("contacto");
       h.recuperarAudio = ahora + 900;
     }
@@ -450,6 +506,7 @@
     }
     if (!h.sujeto && h.agarres > 0 && h.ultimoSoltar !== null && !h.fraseVisible && ahora - h.ultimoSoltar >= HILOS.esperaFraseMs) {
       h.fraseVisible = true;
+      $("scene-progress").textContent = "Hilo liberado";
       $("scene-closure").textContent = "Soltar no borra lo que vivimos.\nDespués de ti, sigo aquí.";
       $("scene-closure").style.opacity = "1";
     }
@@ -547,8 +604,9 @@
     h.fraseVisible = false;
     $("scene-closure").style.opacity = "0";
     h.agarres++;
-    modificarAudioHilos("sujeto");
+    $("scene-progress").textContent = "Hilo rojo sujeto";
     if (!audioIniciado && !pausaManual) iniciarAudio(1000);
+    modificarAudioHilos("sujeto");
   }
 
   function soltarRojo() {
@@ -559,15 +617,12 @@
     h.ultimoSoltar = reloj();
     h.objetivo = { x: extremoCuerda(h.rojo).x, y: extremoCuerda(h.rojo).y };
     h.recuperarAudio = null;
+    $("scene-progress").textContent = "Dejaste ir el hilo";
     modificarAudioHilos("suelto");
   }
 
-  function iniciarEfectosHilos(elemento) {
+  function iniciarEfectosHilos(origen) {
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      audioContext = new AC();
-      const origen = audioContext.createMediaElementSource(elemento);
       const filtro = audioContext.createBiquadFilter();
       filtro.type = "lowpass";
       filtro.frequency.value = 18000;
@@ -591,14 +646,16 @@
       reverberacion.buffer = impulso;
       origen.connect(filtro);
       filtro.connect(seco);
-      seco.connect(audioContext.destination);
+      seco.connect(ganancia);
       filtro.connect(reverberacion);
       reverberacion.connect(humedo);
-      humedo.connect(audioContext.destination);
+      humedo.connect(ganancia);
       audioHilos = { seco, humedo, filtro };
     } catch (error) {
       console.warn("Efectos de los hilos no disponibles", error);
       audioHilos = null;
+      origen.disconnect();
+      origen.connect(ganancia);
     }
   }
 
@@ -639,7 +696,9 @@
     }
   }
 
-  function frame() {
+  function frame(ahora) {
+    actualizarAudio();
+    ReactivoIXA.medir(musica && !musica.paused && !musica.ended && !silencio && reloj() >= salidaHasta && audioContext?.state === "running", ahora);
     ctx.clearRect(0, 0, ancho, alto);
     ctx.fillStyle = escena < 0 ? "#1b1018" : E[escena].fondo;
     ctx.fillRect(0, 0, ancho, alto);
@@ -658,9 +717,9 @@
         if (escena === 1) dibujarBuzon(r);
         if (escena === 2) dibujarJardin(r);
         if (escena === 4) dibujarSuenos(r);
+        ReactivoIXA.escena(ctx, r, escena);
       }
     }
-    actualizarAudio();
     requestAnimationFrame(frame);
   }
 
@@ -676,13 +735,17 @@
     if (t === 1 && !estado.terminada) {
       estado.terminada = true;
       $("scene-closure").textContent = "Lo que te forma sigue viviendo en ti.";
-      $("scene-hint").textContent = "";
+      $("scene-progress").textContent = "Collage revelado";
       botones();
     }
   }
 
   function borrarRaiz(a, b) {
     if (!estado.capa || estado.revelado !== null) return;
+    if (!estado.celdas.size) {
+      $("scene-hint").textContent = "Sigue recorriendo la imagen para revelar el collage";
+      $("scene-progress").textContent = "Collage en proceso";
+    }
     const r = encuadre(img.raiz);
     const radio = 64;
     const distancia = Math.hypot(a.x - b.x, a.y - b.y);
@@ -718,17 +781,29 @@
 
   function clickBuzon(p, im) {
     if (!im) return false;
-    return p.x > im.width * .34 && p.x < im.width * .59 && p.y > im.height * .32 && p.y < im.height * .90;
+    return dentro(p.x / im.width, p.y / im.height, BUZON);
   }
 
   function soltarCarta() {
-    if (estado.vuelo || estado.cantidad >= 4) return;
+    if (estado.vuelo || estado.cantidad >= CARTAS.length) return;
     if (!audioIniciado && !pausaManual) iniciarAudio(2000);
     estado.vuelo = { indice: estado.cantidad, desde: reloj(), mostrada: false };
     botones();
   }
 
+  function contorno(r, zonas) {
+    ctx.save();
+    ctx.setLineDash([5, 6]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(255,225,197,.72)";
+    for (const zona of zonas) {
+      ctx.strokeRect(r.x + r.w * zona.x, r.y + r.h * zona.y, r.w * zona.w, r.h * zona.h);
+    }
+    ctx.restore();
+  }
+
   function dibujarBuzon(r) {
+    if (estado.cantidad === 0 && !estado.vuelo) contorno(r, [BUZON]);
     const vuelo = estado.vuelo;
     if (!vuelo) return;
     const t = clamp((reloj() - vuelo.desde) / (reducido ? 500 : 1600), 0, 1);
@@ -752,8 +827,7 @@
     if (t >= 1) {
       estado.cantidad++;
       estado.vuelo = null;
-      $("scene-progress").textContent = `Cartas liberadas: ${estado.cantidad} de 4`;
-      if (estado.cantidad === 4) $("scene-hint").textContent = "Lo que no dije también encontró una forma de salir.";
+      $("scene-progress").textContent = `${estado.cantidad} de ${CARTAS.length} cartas descubiertas`;
       botones();
     }
   }
@@ -819,11 +893,11 @@
     if (!im) return false;
     const x = p.x / im.width;
     const y = p.y / im.height;
-    return (x >= .67 && y <= .53) || (x >= .90 && y >= .45);
+    return VIDRIO.some(zona => dentro(x, y, zona));
   }
 
   function dejarBeso(p) {
-    if (!vidrio(p, img.jardin)) return;
+    if (!vidrio(p, img.jardin) || estado.besos.length >= 3) return;
     if (!audioIniciado && !pausaManual) iniciarAudio(2000);
     estado.besos.push({
       x: p.x,
@@ -831,22 +905,18 @@
       desde: reloj(),
       rot: (estado.besos.length % 5 - 2) * .15
     });
-    if (estado.besos.length > 15) estado.besos.shift();
-    const n = Math.min(3, estado.besos.length);
-    if (estado.gloss === null) {
-      $("scene-progress").textContent = n + " de 3";
-      if (n === 3) estado.gloss = reloj();
+    const n = estado.besos.length;
+    $("scene-progress").textContent = n + " de 3";
+    if (n === 3) {
+      estado.gloss = reloj();
+      $("scene-hint").textContent = "Escucha y observa cómo desciende el gloss";
     }
-    if (musica && audioFiltro && audioContext) {
-      audioFiltro.frequency.setTargetAtTime(
-        n === 1 ? 680 : n === 2 ? 3000 : 18000,
-        audioContext.currentTime,
-        .2
-      );
-    }
+    if (audioFiltro) audioFiltro.frequency.setTargetAtTime([380, 900, 3400, 18000][n], audioContext.currentTime, .2);
+    botones();
   }
 
   function dibujarJardin(r) {
+    if (estado.besos.length < 3) contorno(r, VIDRIO);
     ctx.save();
     ctx.beginPath();
     ctx.rect(r.x + r.w * .66, r.y, r.w * .34, r.h);
@@ -896,11 +966,6 @@
         ctx.quadraticCurveTo(px-r.w*w*.65, py, px-r.w*w, r.y);
         ctx.fill();
       }
-      if (t === 1 && !estado.listo) {
-        estado.listo = true;
-        $("scene-hint").textContent = "";
-        $("scene-progress").textContent = "";
-      }
     }
     ctx.restore();
   }
@@ -919,7 +984,6 @@
     if (totalSuenos() === 3) {
       estado.final = reloj();
       $("scene-closure").textContent = "Lo que imaginaba empezó a tener voz.";
-      $("scene-hint").textContent = "";
     }
     botones();
   }
@@ -1120,12 +1184,21 @@
     const r = encuadre(img.f6_final, "contain");
     const b = encuadre(img.f6_fondo, "cover");
 
-    ctx.drawImage(img.f6_fondo, b.x, b.y, b.w, b.h);
+    const ahora = reloj();
+    const movimiento = ReactivoIXA.fondo(estado.visibles);
+    const dx = movimiento * Math.sin(ahora / 850);
+    const dy = movimiento * Math.cos(ahora / 1000) * .6;
+    ctx.drawImage(img.f6_fondo, b.x + dx - movimiento, b.y + dy - movimiento, b.w + movimiento * 2, b.h + movimiento * 2);
     ctx.save();
     ctx.fillStyle = "rgba(15,8,8,.29)";
     ctx.fillRect(0, 0, ancho, alto);
     ctx.restore();
-    ctx.drawImage(img.f6_fondo, r.x, r.y, r.w, r.h);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(r.x, r.y, r.w, r.h);
+    ctx.clip();
+    ctx.drawImage(img.f6_fondo, r.x + dx - movimiento, r.y + dy - movimiento, r.w + movimiento * 2, r.h + movimiento * 2);
+    ctx.restore();
 
     const orden = [1, 2, 4, 3, 5, 6];
 
@@ -1154,8 +1227,7 @@
 
         if (estado.visibles === 6) {
           estado.final = reloj();
-          $("scene-hint").textContent = "";
-          $("scene-progress").textContent = "";
+          $("scene-hint").textContent = "Collage reunido";
           $("btn-action").hidden = true;
         }
 
@@ -1210,18 +1282,13 @@
 
       if (dt >= 2000 && !estado.opciones) {
         estado.opciones = true;
-        $("scene-closure").textContent = "Todo lo que fui también está en mi voz.";
-        $("scene-hint").textContent = "Love is the highest frequency.";
         $("btn-restart").hidden = true;
-
-        opcionesFlotantes(
-          "Volver a la galería",
-          galeria,
-          "Construir de nuevo",
-          reiniciar
-        );
+        $("thanks").hidden = false;
+        $("thanks-title").focus({ preventScroll: true });
       }
     }
+
+    ReactivoIXA.frecuencia(ctx, r, estado.visibles, ahora, destello);
   }
 
   function opcionesFlotantes(a, fa, b, fb) {
@@ -1403,7 +1470,13 @@
   }
 
   function teclado(e) {
-    if (escena < 0) return;
+    if (escena < 0) {
+      if (e.key === "Tab" && !$("welcome").hidden) {
+        e.preventDefault();
+        $("btn-enter").focus({ preventScroll: true });
+      }
+      return;
+    }
 
     if (
       escena === 3 &&
@@ -1512,6 +1585,30 @@
     botones();
   }
 
+  function conectarAudio(elemento) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioContext = new AC();
+    ganancia = audioContext.createGain();
+    ganancia.gain.value = 0;
+    ganancia.connect(audioContext.destination);
+    const fuente = audioContext.createMediaElementSource(elemento);
+
+    if (escena === 3) {
+      iniciarEfectosHilos(fuente);
+    } else if (escena === 2) {
+      audioFiltro = audioContext.createBiquadFilter();
+      audioFiltro.type = "lowpass";
+      audioFiltro.frequency.value = [380, 900, 3400, 18000][estado.besos.length];
+      fuente.connect(audioFiltro);
+      audioFiltro.connect(ganancia);
+    } else {
+      fuente.connect(ganancia);
+    }
+
+    ReactivoIXA.conectar(audioContext, ganancia);
+  }
+
   function iniciarAudio(duracion) {
     if (escena < 0 || !E[escena].audio || pausaManual) return;
 
@@ -1519,104 +1616,78 @@
       musica = new Audio(E[escena].audio);
       musica.preload = "auto";
       musica.muted = silencio;
-      musica.loop = false;
-
       const actual = musica;
 
       actual.addEventListener("error", () => {
         if (musica !== actual) return;
+        audioIniciado = false;
+        ReactivoIXA.limpiar();
         mensaje("Revisa el audio: " + E[escena].audio);
+        botones();
       });
 
       actual.addEventListener("ended", () => {
-        if (musica === actual) {
-          audioIniciado = false;
-          botones();
-        }
+        if (musica !== actual) return;
+        audioIniciado = false;
+        ReactivoIXA.limpiar();
+        botones();
       });
 
-      if (escena === 3) iniciarEfectosHilos(actual);
-
-      if (escena === 2) {
-        try {
-          const AC = window.AudioContext || window.webkitAudioContext;
-
-          if (AC) {
-            audioContext = new AC();
-
-            const fuente = audioContext.createMediaElementSource(musica);
-
-            audioFiltro = audioContext.createBiquadFilter();
-            audioFiltro.type = "lowpass";
-            audioFiltro.frequency.value = 680;
-
-            fuente.connect(audioFiltro);
-            audioFiltro.connect(audioContext.destination);
-          }
-        } catch (err) {
-          console.warn("Filtro no disponible", err);
-        }
+      try {
+        conectarAudio(actual);
+      } catch (error) {
+        console.warn("Análisis de audio no disponible", error);
       }
     }
 
     if (audioIniciado && !musica.paused) return;
     if (musica.ended) musica.currentTime = 0;
+    if (audioContext?.state === "suspended") audioContext.resume().catch(() => {});
 
-    if (audioContext?.state === "suspended") {
-      audioContext.resume().catch(() => {});
-    }
-
+    const actual = musica;
     audioIniciado = true;
-    musica.volume = duracion ? 0 : .78;
+    fadeAudio = { inicio: Math.max(reloj(), salidaHasta), duracion };
+    if (ganancia) ganancia.gain.value = 0;
+    else musica.volume = 0;
 
-    fadeAudio = duracion
-      ? { inicio: reloj(), duracion }
-      : null;
-
-    musica.play()
-      .then(botones)
-      .catch(() => {
-        audioIniciado = false;
-        mensaje("Para escuchar, pulsa Música.");
-        botones();
-      });
-
+    actual.play().then(() => {
+      if (musica === actual) botones();
+    }).catch(() => {
+      if (musica !== actual) return;
+      audioIniciado = false;
+      mensaje("Para escuchar, pulsa Música.");
+      botones();
+    });
     botones();
   }
 
   function actualizarAudio() {
     if (!musica || musica.paused) return;
 
+    let volumen = .78;
     if (fadeAudio) {
-      const t = clamp(
-        (reloj() - fadeAudio.inicio) / fadeAudio.duracion,
-        0,
-        1
-      );
-
-      musica.volume = .78 * t;
+      const t = clamp((reloj() - fadeAudio.inicio) / Math.max(1, fadeAudio.duracion), 0, 1);
+      volumen *= t;
       if (t === 1) fadeAudio = null;
     }
 
     if (Number.isFinite(musica.duration) && musica.duration > 0) {
-      const resta = musica.duration - musica.currentTime;
-
-      if (resta < 1.2) {
-        musica.volume = Math.min(
-          musica.volume,
-          .78 * clamp(resta / 1.2, 0, 1)
-        );
-      }
+      volumen = Math.min(volumen, .78 * clamp((musica.duration - musica.currentTime) / 1.2, 0, 1));
     }
+
+    if (ganancia) ganancia.gain.value = silencio ? 0 : volumen;
+    else musica.volume = volumen;
   }
 
   function musicaManual() {
     if (escena < 0 || !E[escena].audio) return;
 
-    if (musica && !musica.paused) {
+    if (musica && !musica.paused && !musica.ended) {
       musica.pause();
       pausaManual = true;
       fadeAudio = null;
+      if (ganancia) ganancia.gain.value = 0;
+      ReactivoIXA.limpiar();
       botones();
     } else {
       pausaManual = false;
@@ -1625,55 +1696,62 @@
   }
 
   function pararAudio() {
-    fadeAudio = null;
-
     const anterior = musica;
-    const ac = audioContext;
+    const contexto = audioContext;
+    const nivel = ganancia;
 
     musica = null;
     audioContext = null;
     audioFiltro = null;
     audioHilos = null;
+    ganancia = null;
+    fadeAudio = null;
     audioIniciado = false;
+    ReactivoIXA.desconectar();
 
-    if (anterior) {
-      const inicio = reloj();
-      const volumen = anterior.volume;
+    if (!anterior) return;
 
-      const salida = () => {
-        const t = clamp((reloj() - inicio) / 260, 0, 1);
-        anterior.volume = volumen * (1 - t);
+    const cerrar = () => {
+      anterior.pause();
+      anterior.removeAttribute("src");
+      anterior.load();
+      if (contexto) contexto.close().catch(() => {});
+    };
 
-        if (t < 1) {
-          requestAnimationFrame(salida);
-        } else {
-          anterior.pause();
-          anterior.removeAttribute("src");
-          anterior.load();
-
-          if (ac) ac.close().catch(() => {});
-        }
-      };
-
-      if (anterior.paused) {
-        anterior.removeAttribute("src");
-        anterior.load();
-        if (ac) ac.close().catch(() => {});
-      } else {
-        requestAnimationFrame(salida);
-      }
-    } else if (ac) {
-      ac.close().catch(() => {});
+    const volumen = nivel ? nivel.gain.value : anterior.volume;
+    if (anterior.paused || anterior.ended || anterior.muted || volumen === 0) {
+      cerrar();
+      return;
     }
+
+    const duracion = 260;
+    salidaHasta = reloj() + duracion;
+    if (nivel) {
+      const ahora = contexto.currentTime;
+      nivel.gain.setValueAtTime(volumen, ahora);
+      nivel.gain.linearRampToValueAtTime(0, ahora + duracion / 1000);
+    } else {
+      const inicio = reloj();
+      const salida = () => {
+        const t = clamp((reloj() - inicio) / duracion, 0, 1);
+        anterior.volume = volumen * (1 - t);
+        if (t < 1) requestAnimationFrame(salida);
+      };
+      requestAnimationFrame(salida);
+    }
+
+    setTimeout(() => {
+      cerrar();
+      salidaHasta = Math.min(salidaHasta, reloj());
+    }, duracion);
   }
 
   function botones() {
     const activo = escena >= 0;
 
     $("btn-play").disabled = !activo || !E[escena]?.audio;
-    $("btn-play").textContent = musica && !musica.paused
-      ? "Pausar"
-      : "Música";
+    const reproduciendo = musica && !musica.paused && !musica.ended;
+    $("btn-play").textContent = reproduciendo ? "Pausar" : "Música";
 
     $("btn-mute").textContent = silencio
       ? "Activar sonido"
@@ -1693,8 +1771,10 @@
     if (escena === 1) {
       $("btn-action").disabled =
         !!estado.vuelo ||
-        estado.cantidad === 4;
+        estado.cantidad === CARTAS.length;
     }
+
+    if (escena === 2) $("btn-action").disabled = estado.besos.length >= 3;
 
     if (escena === 0) {
       $("btn-action").disabled =
@@ -1772,6 +1852,12 @@
     portada();
     conectar();
     galeria();
+    let bienvenidaLeida = false;
+    try {
+      bienvenidaLeida = sessionStorage.getItem("ixa-bienvenida-leida") === "true";
+    } catch {}
+    if (bienvenidaLeida) revelarAccesos();
+    else abrirBienvenida();
     iniciarCarga();
 
     requestAnimationFrame(frame);
