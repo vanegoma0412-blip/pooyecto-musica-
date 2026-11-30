@@ -54,14 +54,12 @@
     origenPlata: { x: .955, y: .54 },
     extremoPlata: { x: .60, y: .55 },
     segmentos: 27,
-    holgura: 1.28,
-    gravedad: .17,
-    amortiguacion: .92,
+    retornoMs: 180,
+    seguimientoMs: 95,
     respuestaMs: 300,
     contactoPx: 32,
     rearmadoPx: 76,
-    temblorMs: 320,
-    temblorPx: 4,
+    destelloMs: 320,
     retrocesoMs: 430,
     retroceso: .115,
     esperaFraseMs: 4000,
@@ -351,19 +349,13 @@
   }
 
   function fabricarCuerda(inicio, fin, lado) {
-    const puntos = [];
-    for (let i = 0; i < HILOS.segmentos; i++) {
-      const t = i / (HILOS.segmentos - 1);
-      const x = lerp(inicio.x, fin.x, t);
-      const y = lerp(inicio.y, fin.y, t) + Math.sin(t * Math.PI) * (lado === "rojo" ? 27 : -22);
-      puntos.push({ x, y, anteriorX: x, anteriorY: y });
-    }
-    return {
-      puntos,
+    const cuerda = {
+      puntos: Array.from({ length: HILOS.segmentos }, () => ({ x: 0, y: 0 })),
       ancla: inicio,
-      longitud: Math.hypot(fin.x - inicio.x, fin.y - inicio.y) * HILOS.holgura / (HILOS.segmentos - 1),
       lado
     };
+    ajustarCuerda(cuerda, fin);
+    return cuerda;
   }
 
   function crearEstadoHilos() {
@@ -382,11 +374,9 @@
       ultimoContacto: -Infinity,
       choque: null,
       separacionLista: true,
-      agarres: 0,
       ultimoSoltar: null,
       fraseVisible: false,
-      recuperarAudio: null,
-      objetivoPlata: plataFinal
+      recuperarAudio: null
     };
   }
 
@@ -400,95 +390,56 @@
     while (h.historial.length > 2 && h.historial[1].tiempo < instante - 750) h.historial.shift();
   }
 
-  function ajustaCuerda(cuerda, objetivoFinal, sujetarFinal, fraccion) {
-    const puntos = cuerda.puntos;
-    const primero = puntos[0];
-    const ultimo = puntos[puntos.length - 1];
-    const gravedad = HILOS.gravedad * fraccion * fraccion;
-    for (let i = 1; i < puntos.length; i++) {
-      if (sujetarFinal && i === puntos.length - 1) continue;
-      const p = puntos[i];
-      const vx = (p.x - p.anteriorX) * HILOS.amortiguacion;
-      const vy = (p.y - p.anteriorY) * HILOS.amortiguacion;
-      p.anteriorX = p.x;
-      p.anteriorY = p.y;
-      p.x += vx * fraccion;
-      p.y += vy * fraccion + gravedad;
-      p.x = clamp(p.x, 7, ancho - 7);
-      p.y = clamp(p.y, 85, alto - 35);
+  function ajustarCuerda(cuerda, objetivo) {
+    const { ancla, puntos } = cuerda;
+    const largo = Math.hypot(objetivo.x - ancla.x, objetivo.y - ancla.y);
+    const curva = Math.min(cuerda.lado === "rojo" ? 27 : 22, largo * .18);
+    for (let i = 0; i < puntos.length - 1; i++) {
+      const t = i / (puntos.length - 1);
+      puntos[i].x = lerp(ancla.x, objetivo.x, t);
+      puntos[i].y = lerp(ancla.y, objetivo.y, t) +
+        Math.sin(t * Math.PI) * curva * (cuerda.lado === "rojo" ? 1 : -1);
     }
-    for (let vuelta = 0; vuelta < 6; vuelta++) {
-      primero.x = cuerda.ancla.x;
-      primero.y = cuerda.ancla.y;
-      if (sujetarFinal && objetivoFinal) {
-        ultimo.x = objetivoFinal.x;
-        ultimo.y = objetivoFinal.y;
-        ultimo.anteriorX = ultimo.x;
-        ultimo.anteriorY = ultimo.y;
-      }
-      for (let i = 1; i < puntos.length; i++) {
-        const a = puntos[i - 1];
-        const b = puntos[i];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const distancia = Math.max(.001, Math.hypot(dx, dy));
-        const diferencia = (distancia - cuerda.longitud) / distancia;
-        const fijadoA = i === 1;
-        const fijadoB = sujetarFinal && i === puntos.length - 1;
-        if (fijadoA && fijadoB) continue;
-        if (fijadoA) {
-          b.x -= dx * diferencia;
-          b.y -= dy * diferencia;
-        } else if (fijadoB) {
-          a.x += dx * diferencia;
-          a.y += dy * diferencia;
-        } else {
-          a.x += dx * diferencia * .5;
-          a.y += dy * diferencia * .5;
-          b.x -= dx * diferencia * .5;
-          b.y -= dy * diferencia * .5;
-        }
-      }
-    }
-    primero.x = cuerda.ancla.x;
-    primero.y = cuerda.ancla.y;
-    if (sujetarFinal && objetivoFinal) {
-      ultimo.x = objetivoFinal.x;
-      ultimo.y = objetivoFinal.y;
-    }
+    const extremo = extremoCuerda(cuerda);
+    extremo.x = objetivo.x;
+    extremo.y = objetivo.y;
+  }
+
+  function acercarExtremo(extremo, objetivo, avance) {
+    if (Math.hypot(extremo.x - objetivo.x, extremo.y - objetivo.y) < .25) return objetivo;
+    return {
+      x: lerp(extremo.x, objetivo.x, avance),
+      y: lerp(extremo.y, objetivo.y, avance)
+    };
   }
 
   function actualizarHilos() {
     const h = estado.hilos;
     if (!h) return;
     const ahora = reloj();
-    const fraccion = clamp((ahora - h.ultima) / 16.67, .2, 1.5);
+    const dt = clamp(ahora - h.ultima, 0, 50);
     h.ultima = ahora;
     const rojo = extremoCuerda(h.rojo);
     const plata = extremoCuerda(h.plata);
-    if (h.sujeto) {
-      h.objetivo.x = clamp(h.objetivo.x, ancho * .08, ancho * .64);
-      h.objetivo.y = clamp(h.objetivo.y, alto * .16, alto * .87);
-    }
-    ajustaCuerda(h.rojo, h.objetivo, h.sujeto || h.agarres === 0, fraccion);
+    const metaRoja = h.sujeto
+      ? h.objetivo
+      : acercarExtremo(rojo, puntoHilo(HILOS.extremoRojo), 1 - Math.exp(-dt / HILOS.retornoMs));
+    ajustarCuerda(h.rojo, metaRoja);
     empujarHistorialHilos(h, ahora);
-    const retrasada = h.historial.findLast(p => p.tiempo <= ahora - HILOS.respuestaMs) || h.historial[0];
+
+    const metaPlata = puntoHilo(HILOS.extremoPlata);
     if (h.sujeto) {
-      h.objetivoPlata.x = clamp(ancho - retrasada.x + Math.sin(ahora / 460) * ancho * .009, ancho * .37, ancho * .88);
-      h.objetivoPlata.y = clamp(retrasada.y + Math.sin(ahora / 490) * 9, alto * .17, alto * .85);
+      const retrasada = h.historial.findLast(p => p.tiempo <= ahora - HILOS.respuestaMs) || h.historial[0];
+      metaPlata.x = clamp(ancho - retrasada.x, ancho * .37, ancho * .88);
+      metaPlata.y = clamp(retrasada.y, alto * .17, alto * .85);
     }
-    let metaPlata = { x: h.objetivoPlata.x, y: h.objetivoPlata.y };
-    if (h.choque && ahora - h.choque < HILOS.retrocesoMs) {
+    if (h.choque !== null && ahora - h.choque < HILOS.retrocesoMs) {
       const t = (ahora - h.choque) / HILOS.retrocesoMs;
       const impulso = 1 - Math.pow(t, 1.3);
       metaPlata.x = clamp(metaPlata.x + ancho * HILOS.retroceso * impulso, ancho * .38, ancho * .91);
       metaPlata.y -= alto * .03 * impulso;
     }
-    const metaSuave = {
-      x: lerp(plata.x, metaPlata.x, .10 * fraccion),
-      y: lerp(plata.y, metaPlata.y, .10 * fraccion)
-    };
-    ajustaCuerda(h.plata, metaSuave, true, fraccion);
+    ajustarCuerda(h.plata, acercarExtremo(plata, metaPlata, 1 - Math.exp(-dt / HILOS.seguimientoMs)));
     const distancia = Math.hypot(rojo.x - plata.x, rojo.y - plata.y);
     const umbral = ancho <= 700 ? 25 : HILOS.contactoPx;
     if (!h.separacionLista && distancia > HILOS.rearmadoPx) h.separacionLista = true;
@@ -504,7 +455,7 @@
       h.recuperarAudio = null;
       modificarAudioHilos(h.sujeto ? "sujeto" : "suelto");
     }
-    if (!h.sujeto && h.agarres > 0 && h.ultimoSoltar !== null && !h.fraseVisible && ahora - h.ultimoSoltar >= HILOS.esperaFraseMs) {
+    if (!h.sujeto && h.ultimoSoltar !== null && !h.fraseVisible && ahora - h.ultimoSoltar >= HILOS.esperaFraseMs) {
       h.fraseVisible = true;
       $("scene-progress").textContent = "Hilo liberado";
       $("scene-closure").textContent = "Soltar no borra lo que vivimos.\nDespués de ti, sigo aquí.";
@@ -550,35 +501,29 @@
     actualizarHilos();
     const ahora = reloj();
     const t = h.choque === null ? Infinity : ahora - h.choque;
-    const temblando = !reducido && t < HILOS.temblorMs;
-    const intensidad = temblando ? (1 - t / HILOS.temblorMs) * HILOS.temblorPx : 0;
-    const desplazamientoX = intensidad * Math.sin(t * .22);
-    const desplazamientoY = intensidad * .6 * Math.cos(t * .28);
     ctx.save();
-    ctx.translate(desplazamientoX, desplazamientoY);
     ctx.drawImage(im, r.x, r.y, r.w, r.h);
     dibujarCuerda(h.plata, true);
     dibujarCuerda(h.rojo, false);
     const rojo = extremoCuerda(h.rojo);
     const plata = extremoCuerda(h.plata);
-    const pulso = reducido ? 1 : .5 + .5 * Math.sin(ahora * .004);
     ctx.beginPath();
     ctx.arc(rojo.x, rojo.y, ancho <= 700 ? 10 : 8, 0, Math.PI * 2);
     ctx.fillStyle = "#ba1722";
     ctx.fill();
-    ctx.strokeStyle = `rgba(250,209,192,${h.sujeto ? .9 : .25 + pulso * .55})`;
+    ctx.strokeStyle = `rgba(250,209,192,${h.sujeto ? .9 : .55})`;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(rojo.x, rojo.y, (ancho <= 700 ? 17 : 15) + pulso * 3, 0, Math.PI * 2);
+    ctx.arc(rojo.x, rojo.y, ancho <= 700 ? 17 : 15, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(plata.x, plata.y, 4, 0, Math.PI * 2);
     ctx.fillStyle = "#e9e9ef";
     ctx.fill();
     ctx.restore();
-    if (reducido && t < HILOS.temblorMs) {
+    if (t < HILOS.destelloMs) {
       ctx.save();
-      ctx.fillStyle = `rgba(245,230,222,${.10 * (1 - t / HILOS.temblorMs)})`;
+      ctx.fillStyle = `rgba(245,230,222,${.10 * (1 - t / HILOS.destelloMs)})`;
       ctx.fillRect(0, 0, ancho, alto);
       ctx.restore();
     }
@@ -603,7 +548,6 @@
     h.ultimoSoltar = null;
     h.fraseVisible = false;
     $("scene-closure").style.opacity = "0";
-    h.agarres++;
     $("scene-progress").textContent = "Hilo rojo sujeto";
     if (!audioIniciado && !pausaManual) iniciarAudio(1000);
     modificarAudioHilos("sujeto");
@@ -615,7 +559,6 @@
     h.sujeto = false;
     h.teclado = false;
     h.ultimoSoltar = reloj();
-    h.objetivo = { x: extremoCuerda(h.rojo).x, y: extremoCuerda(h.rojo).y };
     h.recuperarAudio = null;
     $("scene-progress").textContent = "Dejaste ir el hilo";
     modificarAudioHilos("suelto");
@@ -678,18 +621,13 @@
     for (const cuerda of [h.rojo, h.plata]) {
       for (const p of cuerda.puntos) {
         p.x *= fx;
-        p.anteriorX *= fx;
         p.y *= fy;
-        p.anteriorY *= fy;
       }
       cuerda.ancla.x *= fx;
       cuerda.ancla.y *= fy;
-      cuerda.longitud *= (fx + fy) / 2;
     }
     h.objetivo.x *= fx;
     h.objetivo.y *= fy;
-    h.objetivoPlata.x *= fx;
-    h.objetivoPlata.y *= fy;
     for (const m of h.historial) {
       m.x *= fx;
       m.y *= fy;
@@ -698,13 +636,13 @@
 
   function frame(ahora) {
     actualizarAudio();
-    ReactivoIXA.medir(musica && !musica.paused && !musica.ended && !silencio && reloj() >= salidaHasta && audioContext?.state === "running", ahora);
     ctx.clearRect(0, 0, ancho, alto);
     ctx.fillStyle = escena < 0 ? "#1b1018" : E[escena].fondo;
     ctx.fillRect(0, 0, ancho, alto);
     if (escena >= 0) {
       const im = escenaImagen();
       if (escena === 5) {
+        ReactivoIXA.medir(musica && !musica.paused && !musica.ended && !silencio && reloj() >= salidaHasta && audioContext?.state === "running", ahora);
         dibujarFrecuencia();
       } else if (im) {
         const r = encuadre(im);
@@ -717,7 +655,6 @@
         if (escena === 1) dibujarBuzon(r);
         if (escena === 2) dibujarJardin(r);
         if (escena === 4) dibujarSuenos(r);
-        ReactivoIXA.escena(ctx, r, escena);
       }
     }
     requestAnimationFrame(frame);
@@ -1186,8 +1123,9 @@
 
     const ahora = reloj();
     const movimiento = ReactivoIXA.fondo(estado.visibles);
-    const dx = movimiento * Math.sin(ahora / 850);
-    const dy = movimiento * Math.cos(ahora / 1000) * .6;
+    const dx = movimiento * Math.sin(ahora * .032);
+    const dy = movimiento * Math.sin(ahora * .041) * .55;
+    const collage = { ...r, x: r.x + dx, y: r.y + dy };
     ctx.drawImage(img.f6_fondo, b.x + dx - movimiento, b.y + dy - movimiento, b.w + movimiento * 2, b.h + movimiento * 2);
     ctx.save();
     ctx.fillStyle = "rgba(15,8,8,.29)";
@@ -1204,11 +1142,11 @@
 
     for (const paso of orden) {
       if (paso <= estado.visibles) {
-        grupo6(paso, r, 1);
+        grupo6(paso, collage, 1);
       } else if (estado.animacion && estado.animacion.paso === paso) {
         grupo6(
           paso,
-          r,
+          collage,
           clamp(
             (reloj() - estado.animacion.desde) / (reducido ? 120 : 800),
             0,
@@ -1244,7 +1182,7 @@
 
       ctx.save();
       ctx.globalAlpha = t;
-      ctx.drawImage(img.f6_final, r.x, r.y, r.w, r.h);
+      ctx.drawImage(img.f6_final, collage.x, collage.y, collage.w, collage.h);
       ctx.restore();
 
       const dt = reloj() - estado.final;
@@ -1606,7 +1544,7 @@
       fuente.connect(ganancia);
     }
 
-    ReactivoIXA.conectar(audioContext, ganancia);
+    if (escena === 5) ReactivoIXA.conectar(audioContext, ganancia);
   }
 
   function iniciarAudio(duracion) {
