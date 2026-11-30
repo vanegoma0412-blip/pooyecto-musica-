@@ -7,16 +7,18 @@ const ReactivoIXA = (() => {
     intervaloFuerte: 850,
     intervaloMuestra: 55,
     suavizado: .18,
-    desplazamiento: 3,
-    luzCalida: .15,
-    brillo: .45,
-    periodoDestello: 2200,
+    decaimientoBandas: .075,
+    decaimientoLuz: .035,
+    desplazamiento: 10,
+    luzCalida: .42,
+    brillo: .85,
+    periodoDestello: 3200,
     escenas: [
-      [.42, .56, 178, 116, 64, .13],
-      [.46, .56, 236, 174, 164, .10],
-      [.87, .36, 255, 111, 144, .13],
-      [.56, .56, 218, 215, 228, .10],
-      [.28, .36, 190, 191, 249, .11]
+      [.42, .56, 178, 116, 64, .28],
+      [.46, .56, 236, 174, 164, .23],
+      [.87, .36, 255, 111, 144, .28],
+      [.56, .56, 218, 215, 228, .23],
+      [.28, .36, 190, 191, 249, .25]
     ]
   };
 
@@ -60,14 +62,16 @@ const ReactivoIXA = (() => {
     ultima = ahora;
     analizador.getByteFrequencyData(espectro);
     analizador.getFloatTimeDomainData(onda);
-    graves += (banda(ajustes.graves) - graves) * ajustes.suavizado;
-    agudos += (banda(ajustes.agudos) - agudos) * ajustes.suavizado;
+    const gravesActuales = banda(ajustes.graves);
+    const agudosActuales = banda(ajustes.agudos);
+    graves += (gravesActuales - graves) * (gravesActuales > graves ? ajustes.suavizado : ajustes.decaimientoBandas);
+    agudos += (agudosActuales - agudos) * (agudosActuales > agudos ? ajustes.suavizado : ajustes.decaimientoBandas);
     const potencia = onda.reduce((suma, valor) => suma + valor * valor, 0) / onda.length;
     energia += (potencia - energia) * ajustes.suavizadoEnergia;
     const rms = Math.sqrt(energia);
     fuerteDesde = rms >= ajustes.umbralFuerte ? fuerteDesde ?? ahora : null;
     const sostenido = fuerteDesde !== null && ahora - fuerteDesde >= ajustes.intervaloFuerte;
-    calidez += (Number(sostenido) - calidez) * ajustes.suavizado;
+    calidez += (Number(sostenido) - calidez) * (sostenido ? ajustes.suavizado : ajustes.decaimientoLuz);
   }
 
   function luz(ctx, r, x, y, color, opacidad) {
@@ -99,8 +103,8 @@ const ReactivoIXA = (() => {
     if (!agudos) return;
     [[.26, .38], [.74, .26], [.85, .72]].forEach(([x, y], i) => {
       const fase = ahora / ajustes.periodoDestello + i / 3;
-      const pulso = (.5 + .5 * Math.cos(fase * 2 * Math.PI)) ** 3;
-      destello(r.x + r.w * x, r.y + r.h * y, 3 + i, agudos * intensidad * pulso * ajustes.brillo);
+      const pulso = (.5 + .5 * Math.cos(fase * 2 * Math.PI)) ** 2;
+      destello(r.x + r.w * x, r.y + r.h * y, 5 + i, agudos * intensidad * pulso * ajustes.brillo);
     });
   }
 
